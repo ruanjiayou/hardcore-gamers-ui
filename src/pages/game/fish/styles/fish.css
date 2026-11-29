@@ -1,0 +1,664 @@
+/**
+ * 鱼吃鱼页面样式（`GM-fish-06`）。
+ *
+ * 对局本身画在 canvas 上，这里只负责「页面壳」：全屏画布、覆盖层、按钮、竖屏遮罩。
+ */
+
+.fish-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #041a2c;
+  color: #e8f2fb;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  font-family: ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.fish-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* ===== 覆盖层 ===== */
+
+.fish-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(120% 120% at 50% 0%, rgba(4, 24, 44, 0.55), rgba(2, 10, 20, 0.86));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: fish-fade 0.18s ease-out;
+}
+
+@keyframes fish-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.fish-panel {
+  width: min(460px, 92vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  padding: 26px 28px 22px;
+  border-radius: 22px;
+  background: linear-gradient(165deg, rgba(15, 47, 74, 0.96), rgba(6, 24, 40, 0.97));
+  border: 1px solid rgba(120, 200, 255, 0.18);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  text-align: center;
+}
+
+.fish-panel h1 {
+  margin: 0;
+  font-size: 30px;
+  letter-spacing: 3px;
+  background: linear-gradient(180deg, #ffe9a8, #f7a83c);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.fish-panel h2 {
+  margin: 0 0 6px;
+  font-size: 23px;
+  letter-spacing: 1px;
+}
+
+.fish-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  text-align: left;
+}
+
+.fish-title-icon {
+  font-size: 40px;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5));
+}
+
+.fish-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: rgba(178, 214, 240, 0.8);
+  letter-spacing: 0.4px;
+}
+
+.fish-rules {
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  list-style: none;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(120, 200, 255, 0.1);
+  text-align: left;
+}
+
+.fish-rules li {
+  position: relative;
+  padding-left: 14px;
+  margin: 7px 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: rgba(214, 235, 250, 0.9);
+}
+
+.fish-rules li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #38e0d0;
+}
+
+.fish-rules b {
+  color: #ffe08a;
+  font-weight: 700;
+}
+
+.fish-keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.fish-keys span {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: rgba(190, 225, 250, 0.9);
+  background: rgba(56, 132, 200, 0.16);
+  border: 1px solid rgba(120, 200, 255, 0.14);
+}
+
+/* ===== 皮肤（`GM-fish-11`） ===== */
+
+.fish-skins {
+  margin: 0 0 14px;
+  padding: 10px 12px 12px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(120, 200, 255, 0.1);
+}
+
+.fish-skins-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  letter-spacing: 1px;
+  color: rgba(178, 214, 240, 0.85);
+}
+
+.fish-skins-head em {
+  font-style: normal;
+  font-size: 10.5px;
+  color: rgba(160, 200, 230, 0.6);
+}
+
+.fish-skin-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.fish-skin {
+  position: relative;
+  overflow: hidden;
+  padding: 7px 4px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 200, 255, 0.14);
+  background: rgba(10, 32, 52, 0.6);
+  color: #dbeafe;
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.fish-skin b {
+  display: block;
+  margin-top: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.fish-skin em {
+  display: block;
+  margin-top: 1px;
+  font-style: normal;
+  font-size: 8.5px;
+  line-height: 1.25;
+  color: rgba(160, 200, 230, 0.62);
+}
+
+/* 小色块做成「鱼身」的形状，比纯圆点更像皮肤 */
+.fish-skin-dot {
+  display: block;
+  width: 20px;
+  height: 15px;
+  margin: 0 auto;
+  border-radius: 55% 45% 45% 55% / 60% 60% 40% 40%;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.18);
+}
+
+.fish-skin.on {
+  border-color: rgba(253, 224, 71, 0.8);
+  background: rgba(58, 44, 12, 0.65);
+  box-shadow: inset 0 0 0 1px rgba(253, 224, 71, 0.3);
+}
+
+.fish-skin.on em { color: #ffe08a; }
+
+.fish-skin.ready {
+  border-color: rgba(56, 224, 208, 0.55);
+}
+
+.fish-skin.ready em { color: #7ff0dd; }
+
+.fish-skin.locked {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 未解锁的进度条：贴在卡片底部，一眼看到「还差多少」 */
+.fish-skin-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgba(56, 224, 208, 0.75);
+}
+
+.fish-skin.shake { animation: fish-shake 0.4s ease; }
+
+@keyframes fish-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  50% { transform: translateX(4px); }
+  80% { transform: translateX(-2px); }
+}
+
+/* ===== 按钮 ===== */
+
+.fish-primary {
+  display: block;
+  width: 100%;
+  margin: 6px 0 10px;
+  padding: 13px 18px;
+  border: 0;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: #3a2000;
+  background: linear-gradient(180deg, #ffd977, #f5a33a);
+  box-shadow: 0 8px 22px rgba(240, 150, 40, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.fish-primary:hover { transform: translateY(-1px); box-shadow: 0 12px 26px rgba(240, 150, 40, 0.45); }
+.fish-primary:active { transform: translateY(1px) scale(0.995); }
+
+.fish-ghost {
+  display: block;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 11px 18px;
+  border-radius: 13px;
+  font-size: 14px;
+  color: #cfe8ff;
+  background: rgba(56, 132, 200, 0.14);
+  border: 1px solid rgba(120, 200, 255, 0.22);
+  cursor: pointer;
+}
+
+.fish-link {
+  margin-top: 4px;
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  color: rgba(170, 205, 235, 0.65);
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fish-link:hover { color: rgba(210, 235, 255, 0.95); }
+
+/* 结算页的「再来一局 / 返回大厅」并排：一主一辅，等宽 */
+.fish-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  margin: 4px 0 2px;
+}
+
+.fish-actions > button {
+  flex: 1 1 0;
+  width: auto;
+  margin: 0;
+}
+
+.fish-actions .fish-primary {
+  font-size: 15px;
+  letter-spacing: 1px;
+  padding: 12px 10px;
+}
+
+.fish-actions .fish-ghost {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  padding: 12px 10px;
+}
+
+.fish-best {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: rgba(160, 200, 230, 0.65);
+  letter-spacing: 0.5px;
+}
+
+/* 开始页：把「活的海」透出来一点，别用一层黑把 canvas 全糊掉 */
+.fish-overlay-ready {
+  background: radial-gradient(120% 120% at 50% 0%, rgba(4, 24, 44, 0.42), rgba(2, 10, 20, 0.78));
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+/* 两列容器：宽屏时 `display: contents`，子元素还是按面板的单列流排，
+   只有矮屏横屏（手机上横过来）才真的分成左右两栏 */
+.fish-col-main,
+.fish-col-side {
+  display: contents;
+}
+
+.fish-col-side .fish-primary {
+  margin-top: 0;
+}
+
+@media (max-height: 700px) and (min-width: 640px) {
+  .fish-menu {
+    width: min(900px, 96vw);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 258px;
+    gap: 0 18px;
+    align-items: start;
+    padding: 14px 18px 12px;
+  }
+
+  .fish-col-main,
+  .fish-col-side {
+    display: block;
+  }
+
+  .fish-col-side {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-self: stretch;
+    gap: 6px;
+  }
+
+  /* 手机横屏只有 390px 高：标题压到一行，规则行高压到 1.4，皮肤卡缩一圈，
+     目标是「一屏装下、不出现滚动条」 */
+  .fish-title { margin-bottom: 8px; justify-content: flex-start; }
+  .fish-title-icon { font-size: 24px; }
+  .fish-sub { display: none; }
+  .fish-panel h1 { font-size: 20px; letter-spacing: 2px; }
+  .fish-rules { margin-bottom: 8px; padding: 8px 10px; }
+  .fish-rules li { margin: 3px 0; font-size: 11px; line-height: 1.4; padding-left: 12px; }
+  .fish-rules li::before { top: 6px; width: 4px; height: 4px; }
+  .fish-keys { margin-bottom: 2px; gap: 5px; }
+  .fish-keys span { font-size: 10px; padding: 3px 7px; }
+  .fish-skins { margin-bottom: 8px; padding: 7px 9px 8px; }
+  .fish-skins-head { margin-bottom: 6px; font-size: 10.5px; }
+  .fish-skin { padding: 4px 3px; }
+  .fish-skin-dot { width: 15px; height: 11px; }
+  .fish-skin b { font-size: 9px; margin-top: 2px; }
+  .fish-skin em { font-size: 7.5px; line-height: 1.15; }
+  .fish-primary { padding: 11px 14px; font-size: 15px; margin-bottom: 6px; }
+  .fish-best { font-size: 10.5px; }
+  .fish-link { font-size: 11px; }
+}
+
+/* 更矮的手机横屏（390~480 高）：规则涨到 8 条之后，最下面那行按键提示会被裁掉。
+   它和规则内容重复（右键咬 / Shift / Q），直接收起来，把高度留给「开始游戏」。 */
+@media (max-height: 480px) and (min-width: 640px) {
+  .fish-keys { display: none; }
+  .fish-rules { margin-bottom: 4px; }
+  .fish-rules li { margin: 2px 0; }
+}
+
+/* ===== 结算 ===== */
+
+.fish-score {
+  margin: 10px 0 2px;
+  font-size: 52px;
+  font-weight: 800;
+  line-height: 1;
+  color: #ffe08a;
+  text-shadow: 0 6px 22px rgba(240, 170, 60, 0.35);
+}
+
+.fish-score small {
+  margin-left: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 224, 138, 0.7);
+}
+
+.fish-newbest {
+  margin: 6px 0 2px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #7ff0dd;
+  letter-spacing: 3px;
+}
+
+.fish-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 16px 0 18px;
+}
+
+.fish-stats div {
+  padding: 9px 4px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(120, 200, 255, 0.1);
+}
+
+.fish-stats span {
+  display: block;
+  font-size: 10.5px;
+  color: rgba(170, 205, 235, 0.7);
+  margin-bottom: 3px;
+}
+
+.fish-stats b {
+  font-size: 15px;
+  color: #e9f4ff;
+}
+
+/* ===== 对局中的小按钮 ===== */
+
+.fish-pause-btn {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 50%;
+  border: 1px solid rgba(150, 210, 255, 0.25);
+  background: rgba(4, 18, 32, 0.5);
+  cursor: pointer;
+}
+
+.fish-pause-btn span {
+  width: 3px;
+  height: 12px;
+  border-radius: 1px;
+  background: rgba(215, 240, 255, 0.85);
+}
+
+.fish-bite {
+  position: absolute;
+  right: 24px;
+  bottom: 28px;
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 205, 110, 0.55);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 220, 140, 0.95), rgba(240, 150, 40, 0.9));
+  color: #402200;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  touch-action: none;
+  transition: transform 0.08s ease;
+}
+
+.fish-bite strong {
+  font-size: 23px;
+  letter-spacing: 2px;
+}
+
+.fish-bite:active { transform: scale(0.94); }
+
+/* 加速：左手大拇指够不到右边，所以挨着「咬」放，能量环走外圈 */
+.fish-boost {
+  position: absolute;
+  right: 126px;
+  bottom: 44px;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: radial-gradient(circle at 35% 30%, rgba(180, 235, 255, 0.92), rgba(56, 132, 200, 0.86));
+  color: #04283c;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42), inset 0 2px 0 rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  touch-action: none;
+  transition: transform 0.08s ease;
+  overflow: visible;
+}
+
+.fish-boost strong {
+  position: relative;
+  z-index: 2;
+  font-size: 17px;
+  letter-spacing: 1px;
+}
+
+.fish-boost:active { transform: scale(0.94); }
+
+/* 能量环：conic-gradient 画进度，再用 mask 掏空中间成一圈 */
+.fish-boost-ring {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from -90deg,
+    #93e7ff var(--energy, 100%),
+    rgba(255, 255, 255, 0.16) 0
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 5px));
+  pointer-events: none;
+}
+
+/* 能量见底：按钮整体压暗，明确告诉玩家「现在踩不下去」 */
+.fish-boost.empty {
+  filter: saturate(0.35) brightness(0.7);
+}
+
+/* 导弹（`GM-fish-11`）：有弹药才出现，放在「咬」左边，拇指够得着 */
+.fish-missile {
+  position: absolute;
+  right: 214px;
+  bottom: 52px;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid rgba(253, 224, 71, 0.6);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 244, 200, 0.96), rgba(238, 140, 34, 0.92));
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42), inset 0 2px 0 rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+  touch-action: none;
+  transition: transform 0.08s ease;
+  animation: fish-pop 0.24s ease-out;
+}
+
+.fish-missile:active { transform: scale(0.92); }
+
+.fish-missile-icon {
+  font-size: 24px;
+  line-height: 1;
+  transform: rotate(-45deg);
+}
+
+.fish-missile::after {
+  content: attr(data-count);
+  position: absolute;
+  top: -4px;
+  right: -2px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+@keyframes fish-pop {
+  from { transform: scale(0.6); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+@media (max-width: 720px) {
+  .fish-panel { padding: 20px 18px 16px; border-radius: 18px; }
+  .fish-panel h1 { font-size: 25px; }
+  .fish-score { font-size: 42px; }
+  .fish-title-icon { font-size: 32px; }
+  .fish-bite { width: 78px; height: 78px; right: 18px; bottom: 22px; }
+  .fish-boost { width: 68px; height: 68px; right: 110px; bottom: 36px; }
+  .fish-missile { width: 50px; height: 50px; right: 188px; bottom: 42px; }
+  .fish-skin-grid { grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .fish-skin b { font-size: 10px; }
+}
+
+/* ===== 竖屏遮罩 ===== */
+
+.fish-rotate {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: linear-gradient(180deg, #04182b, #02101d);
+  text-align: center;
+}
+
+.fish-rotate-icon {
+  font-size: 54px;
+  transform: rotate(-90deg);
+  animation: fish-tilt 1.8s ease-in-out infinite;
+}
+
+@keyframes fish-tilt {
+  0%, 100% { transform: rotate(-90deg); }
+  50% { transform: rotate(0deg); }
+}
+
+.fish-rotate p {
+  margin: 6px 0 0;
+  font-size: 17px;
+  letter-spacing: 2px;
+  color: #e8f2fb;
+}
+
+.fish-rotate span {
+  font-size: 12px;
+  color: rgba(160, 200, 230, 0.6);
+}

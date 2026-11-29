@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 
 const PUBLIC_URL = '/lobby';
-const GAME_SLUGS = ['snake', 'gomoku', 'xiangqi', 'othello', 'chess', '2048', 'tetris'];
+const GAME_SLUGS = ['snake', 'gomoku', 'xiangqi', 'othello', 'chess', '2048', 'tetris', 'fish'];
 
 /**
  * 把 src/pages/game/<slug>/index.html 的产物路径归一为 game/<slug>/index.html，

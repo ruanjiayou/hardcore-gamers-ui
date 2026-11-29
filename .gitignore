@@ -1,3 +1,4 @@
 node_modules/
 lobby/
 vite.config.ts.timestamp-*
+.tmp/
