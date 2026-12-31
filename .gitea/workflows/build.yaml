@@ -22,7 +22,7 @@ jobs:
       - name: install
         run: bun install --frozen-lockfile
       - name: typecheck
-        run: npx tsc --noEmit
+        run: bunx tsc --noEmit
       - name: build
         run: bun run build
       - name: deploy
