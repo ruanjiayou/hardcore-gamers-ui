@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { snakeRenderCompact, snakeRenderSource } from './snake-source';
 
 const ROOT = join(import.meta.dir, '..');
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
@@ -29,12 +30,12 @@ describe('GM-47 主页排行榜', () => {
   });
 
   test('服务端榜单缓存按 ioredis 的 SET ... EX 语义写（否则 Redis 回 syntax error）', () => {
-    const cache = compact(read('../hardcore-gamers-api/src/services/LeaderboardCache.ts'));
+    const cache = compact(read('../server/src/services/LeaderboardCache.ts'));
     expect(cache).toContain('BOARD_TTL);');
     expect(cache).toContain("'EX',BOARD_TTL");
     expect(cache).toContain("set(key:string,value:string,mode:'EX',seconds:number)");
     // 榜单接口对缓存故障容错：读失败当未命中、写失败不影响返回
-    const svc = compact(read('../hardcore-gamers-api/src/services/PlayerService.ts'));
+    const svc = compact(read('../server/src/services/PlayerService.ts'));
     expect(svc).toContain('boardCache.get(game_id,board).catch(()=>null)');
     expect(svc).toContain('boardCache.set(game_id,board,rows).catch(()=>{})');
   });
@@ -51,7 +52,7 @@ describe('GM-47 预览朝向', () => {
 
 describe('GM-47 无敌罩（口径已被 GM-snake-49 覆盖：只罩蛇头）', () => {
   test('不再有最小包围圆 / 包围盒外接圆，只保留头圈', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).not.toContain('enclosePath');
     expect(ts).not.toContain('boundCircle');
     // 每帧都给 drawSnakes 传 dt（头圈扩散依赖帧间隔）

@@ -17,6 +17,8 @@ import LogicSnake, {
   normalizeAngle,
 } from './Logic';
 import { assetAltImage, assetHeadImage, assetImage, assetTailImage, defaultSkinAsset, equippedAsset, foodAssetId, itemAssetId, skinAccent, skinIsRound, skinTile } from '../../services/assets';
+import { buildFoodSprite, foodTierOf } from './sceneSprites';
+import { SnakeHud, type SnakeUi } from './sceneHud';
 import { drawSnakeHead } from './head';
 import {
   TAIL_SPAN,
@@ -36,26 +38,6 @@ const GRID_STRONG = 'rgba(120,136,205,0.18)';
 const BORDER = 'rgba(248,113,113,0.55)';
 /** 边界内辉光：靠墙最亮、向场内渐隐 */
 const BORDER_GLOW_RGB = '248,113,113';
-/** 普通食物：三档（小的多、大的少），越值钱越大越亮 */
-const FOOD_COLORS = ['#ff7a7a', '#ff5d5d', '#ff3b3b'];
-/**
- * buff 徽标里的三个回退图标（`GM-snake-46`：只留图标，不写文案）。
- * `GM-snake-50` 统一加 `snake-buff-icon` 类：`.snake-buff svg` 这种后代选择器
- * 会把倒计时环那层 `<svg>` 也命中，一改尺寸环就跟着变形。
- */
-const BUFF_ICONS = {
-  boost: '<svg class="snake-buff-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.6 2 5.4 13.4h4.5L8.9 22l8.2-11.4h-4.5L13.6 2Z" fill="currentColor"/></svg>',
-  // GM-snake-51：与 items/magnet.svg 对齐 —— 左蓝右红、两腿末端灰白磁极
-  magnet: '<svg class="snake-buff-icon" viewBox="0 0 24 24" aria-hidden="true">'
-    + '<defs><linearGradient id="snake-magnet-half" x1="0" y1="0" x2="1" y2="0">'
-    + '<stop offset="0.5" stop-color="#3b82f6"/><stop offset="0.5" stop-color="#ef4444"/>'
-    + '</linearGradient></defs>'
-    + '<path d="M6 21V11a6 6 0 0 1 12 0v10" fill="none" stroke="url(#snake-magnet-half)" stroke-width="5"/>'
-    + '<rect x="3.5" y="18" width="5" height="3" fill="#e2e8f0"/>'
-    + '<rect x="15.5" y="18" width="5" height="3" fill="#e2e8f0"/></svg>',
-  // GM-snake-51：描边（线框）类型，不再实心填充
-  star: '<svg class="snake-buff-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.4l2.96 6 6.64.97-4.8 4.68 1.13 6.6L12 17.55 6.07 20.65l1.13-6.6-4.8-4.68 6.64-.97L12 2.4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>',
-} as const;
 
 /** 无敌护盾：出生保护与星星道具**同一套**边色（GM-snake-46） */
 const SHIELD_RGB = '96,165,250';
@@ -68,13 +50,6 @@ const SHIELD_RGB = '96,165,250';
  * 固定像素而不是「按身宽比例」：手机竖屏 zoom 大时按比例会胖出一大圈，拉远了又贴太紧。
  */
 const SHIELD_PAD_PX = 8;
-/** 尸体残骸：暗灰红 */
-const CORPSE_COLOR = '#9b6b6b';
-/** 道具配色：磁铁（蓝）、星星（黄） */
-const ITEM_COLORS: Record<number, string> = {
-  [SNAKE_KIND_MAGNET]: '#60a5fa',
-  [SNAKE_KIND_STAR]: '#fbbf24',
-};
 const SNAKE_COLORS = ['#4ade80', '#60a5fa', '#f472b6', '#fbbf24', '#a78bfa', '#34d399'];
 /**
  * 皮肤资源查找：manifest 里 `food` / `items` 是「档位/道具 key → asset_id」，
@@ -83,20 +58,6 @@ const SNAKE_COLORS = ['#4ade80', '#60a5fa', '#f472b6', '#fbbf24', '#a78bfa', '#3
  * 取不到图就回退矢量绘制，画面不会缺口。
  */
 const GAME_SLUG = 'snake';
-const FOOD_TIERS = ['small', 'mid', 'big'] as const;
-/**
- * 食物档位：直接读服务端下发的 tier（0 小 / 1 中 / 2 大）。
- * 档位由服务端判定后随快照下发 —— 客户端不再按 radius 反推，
- * 两端各写一套阈值必然漂移（服务端半径 6/12/18，客户端曾按 10/7 反推，中档被贴成大档）。
- */
-function foodTierIndex(tier: number | undefined): number {
-  if (tier === 1) return 1;
-  if (tier === 2) return 2;
-  return 0;
-}
-function foodTierOf(tier: number | undefined): string {
-  return FOOD_TIERS[foodTierIndex(tier)] || 'small';
-}
 /**
  * 团队模式的队伍配色：同一队伍所有蛇用同一个颜色，方便一眼分清敌我。
  * 队伍名与服务端 games/snake/teams.ts 保持一致（红/蓝/黄/绿/紫/橙）。
@@ -120,284 +81,41 @@ function teamColorIndex(team: string): number {
 }
 
 /** #rrggbb → 与白色混合 `t`（0..1）后的颜色（用于头部高光） */
-/** 相机缩放：按屏幕尺寸自适应，保证不同设备看到的"世界范围"接近 */
-const ZOOM_MIN = 0.7;
-const ZOOM_MAX = 1.35;
-/** 镜头跟随的平滑系数（毫秒） */
-const CAM_LAG = 90;
-/** 远端蛇的插值收敛时间（毫秒）：快照 20Hz，靠它补成 60fps */
-const SMOOTH_LAG = 60;
-/** 触屏死区（像素）：按下后至少移动这么远才开始算方向 */
-const TOUCH_DEAD_ZONE = 4;
-/** 摇杆圆心离屏幕边缘的距离 / 半径范围（CSS 像素） */
-const JOY_MARGIN = 38;
-const JOY_R_MIN = 54;
-const JOY_R_MAX = 78;
-/**
- * 贴边时允许镜头越过世界边界的余量（世界像素）。
- *
- * 需求：「靠近边界时，边界不要紧贴屏幕，允许边界离屏幕有一定距离」——
- * 之前 clampCam 把视野死死钳在世界内，蛇贴墙时墙线正好压在屏幕边缘，
- * 加上小地图/排行榜都盖在屏幕角上，墙的死亡区几乎看不见。
- * 现在允许镜头多探出去一段，墙线就落在屏幕内侧，危险区可见。
- */
-const CAM_EDGE_OVERSCAN = 220;
-/** 局部绘制窗口相对视口的外扩比例：留出提前量，镜头滚动时不会露出突兀的断头 */
-const VIEW_MARGIN = 0.2;
-/** 高分屏上限：手机 3x DPI 下 2x 全屏填充很贵，1.5x 对高速运动画面足够清晰 */
-const DPR_MAX = 1.5;
-/**
- * 自适应分辨率下限：**不能低于 1.0**。
- *
- * 之前是 0.75：canvas 位图只有 CSS 显示尺寸的 0.75 倍，浏览器只能拉伸插值
- * → 画面被拉糊。而自适应是"只降不升"的（掉帧 45 帧降 0.25，升档要 180 帧），
- * 于是一局玩下来画质一路掉到 0.75，手机端就**越玩越糊**。
- * 下限锁到 1.0 = 位图永远不小于显示尺寸，最差也只是"不够锐"，不会"糊"。
- */
-const DPR_MIN = 1;
-/** 帧间隔超过这个值算"掉帧"（60fps 预算 16.7ms，留 20% 余量） */
-const FRAME_BUDGET_MS = 20;
-/** 连续掉帧多少帧才降档（避免偶发抖动就降画质） */
-const DOWNGRADE_FRAMES = 45;
-/**
- * 连续流畅多少帧才升档。
- * 之前是 180（3 秒）—— 降档快、升档慢，越玩越糊。
- * 现在 60 帧（1 秒）就升回去，掉一次档很快能恢复。
- */
-const UPGRADE_FRAMES = 60;
+import {
+  TAU,
+  ZOOM_MIN,
+  ZOOM_MAX,
+  CAM_LAG,
+  SMOOTH_LAG,
+  TOUCH_DEAD_ZONE,
+  CAM_EDGE_OVERSCAN,
+  DPR_MAX,
+  FRAME_BUDGET_MS,
+  TARGET_FRAME_MS,
+  VIEW_MARGIN,
+  snakeRenderScale,
+  snakeControlsLayout,
+  type WorldRect,
+  snakeMinimapLayout,
+  minimapPoint,
+  snakeMinimapSelfPoint,
+  rankTopSnakes,
+  snakeColorSlots,
+  snakeViewport,
+  clipSnakeSegments,
+  clipSnakeSegmentRanges,
+  joystickAngle,
+  joystickKnobOffset,
+} from './sceneMath';
 
-/**
- * 目标渲染帧间隔（ms）：约 60fps。
- * 120Hz 屏幕上按这个间隔只画一半的帧 —— 游戏本身是 60fps 节奏，
- * 多画的那一半只会把 GPU/合成开销翻倍（移动端尤其明显），观感没有区别。
- */
-const TARGET_FRAME_MS = 15.5;
-const TAU = Math.PI * 2;
-
-/**
- * 画质档位（纯函数）：掉帧降一档、流畅升一档。
- *
- * 关键约束：**永远不低于 1.0**。低于 1.0 时 canvas 位图比 CSS 显示尺寸小，
- * 浏览器只能拉伸插值 → 画面变糊（手机上尤其明显）。
- */
-export function snakeRenderScale(scale: number, slowFrames: number, fastFrames: number): number {
-  if (slowFrames >= DOWNGRADE_FRAMES && scale > DPR_MIN) return Math.max(DPR_MIN, scale - 0.25);
-  if (fastFrames >= UPGRADE_FRAMES && scale < DPR_MAX) return Math.min(DPR_MAX, scale + 0.25);
-  return scale;
-}
-
-/**
- * 控件布局（纯函数）：只吃画布尺寸，不吃镜头/蛇头/世界坐标 —— 控制与场景彻底解耦。
- * 左下角虚拟摇杆、右下角加速按钮，两者不重叠。
- */
-export function snakeControlsLayout(cssW: number, cssH: number) {
-  const br = Math.max(34, Math.min(44, Math.round(Math.min(cssW, cssH) * 0.07)));
-  const jr = Math.max(JOY_R_MIN, Math.min(JOY_R_MAX, Math.round(Math.min(cssW, cssH) * 0.11)));
-  return {
-    boost: { x: cssW - br - 22, y: cssH - br - 22, r: br },
-    joy: { x: jr + JOY_MARGIN, y: cssH - jr - JOY_MARGIN, r: jr },
-  };
-}
-
-export interface WorldRect {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
-
-/**
- * 微缩地图放在**右上角关闭键下方**（左上角让给排行榜）。
- * 顶端一行按钮是「玩家与聊天 / 设置 / 关闭」，地图右对齐压在关闭键正下方。
- * topInset 是刘海屏的安全区高度：全屏对局时画布顶边 = 屏幕顶边，必须让开。
- */
-export function snakeMinimapLayout(cssW: number, cssH: number, topInset = 0) {
-  const w = Math.max(88, Math.min(150, Math.round(cssW * 0.26)));
-  const h = Math.round(w * 0.72);
-  // GM-snake-46：关闭键删掉后右上角整排按钮不再占位，小地图直接顶到顶部，
-  // 只和安全区留 10px（原来为了躲关闭键要往下让 60px，一半屏幕高度被地图吃掉）
-  return { x: Math.max(12, cssW - w - 12), y: topInset + 10, w, h };
-}
-
-/** 世界坐标 → 微缩地图坐标（纯函数，便于校验"自己的位置"） */
-export function minimapPoint(layout: { x: number; y: number; w: number; h: number }, worldW: number, worldH: number, x: number, y: number) {
-  return [layout.x + (x / worldW) * layout.w, layout.y + (y / worldH) * layout.h] as [number, number];
-}
-
-/** 小地图只标自己：入参里没有食物/镜头/其他玩家，位置完全由自己的世界坐标决定 */
-export function snakeMinimapSelfPoint(cssW: number, cssH: number, worldW: number, worldH: number, x: number, y: number, topInset = 0) {
-  const m = snakeMinimapLayout(cssW, cssH, topInset);
-  return minimapPoint({ x: m.x + 6, y: m.y + 6, w: m.w - 12, h: m.h - 12 }, worldW, worldH, x, y);
-}
-
-/**
- * 排行榜取前 N 名（纯函数）。自己一定在列表里 —— 否则掉出前 10 就看不到自己的名次。
- * 名次按完整排序算，所以替换进末尾的那条也能显示真实排名。
- */
-export function rankTopSnakes<T extends { score: number; mine?: boolean }>(
-  snakes: readonly T[],
-  limit = 10,
-): { snake: T; rank: number }[] {
-  if (limit <= 0) return [];
-  const ranked = [...snakes].sort((a, b) => (b.score || 0) - (a.score || 0));
-  const top = ranked.slice(0, limit);
-  if (ranked.length > limit) {
-    const meIdx = ranked.findIndex(x => x.mine);
-    if (meIdx >= limit) top[limit - 1] = ranked[meIdx];
-  }
-  return top.map(snake => ({ snake, rank: ranked.indexOf(snake) + 1 }));
-}
-
-/**
- * 稳定的蛇身配色槽位：按玩家 id **首次出现顺序**分配，已有 id 保留原槽位。
- *
- * 原来按 `state.snakes` 数组下标取色：别人离场时服务端 splice 一下，下标位移，
- * 剩下的人集体变色；榜单圆点更是按名次下标取色，别人一死排名一变，
- * 自己名字旁边的圆点颜色就变了（和蛇身色还对不上）。
- */
-export function snakeColorSlots(slots: Map<string, number>, ids: readonly string[]): Map<string, number> {
-  for (const id of ids) {
-    if (!slots.has(id)) slots.set(id, slots.size);
-  }
-  return slots;
-}
-
-/**
- * 当前镜头对应的"局部绘制窗口"：视口向四周各外扩 margin 比例，再钳到世界内。
- * 蛇头移动 → 镜头移动 → 这个窗口跟着更新，窗口外的路径/食物不进 Canvas。
- */
-export function snakeViewport(
-  cam: { x: number; y: number },
-  cssW: number,
-  cssH: number,
-  zoom: number,
-  worldW: number,
-  worldH: number,
-  margin = 0.2,
-): WorldRect {
-  const halfW = cssW / (2 * zoom);
-  const halfH = cssH / (2 * zoom);
-  return {
-    x0: Math.max(0, cam.x - halfW * (1 + margin)),
-    y0: Math.max(0, cam.y - halfH * (1 + margin)),
-    x1: Math.min(worldW, cam.x + halfW * (1 + margin)),
-    y1: Math.min(worldH, cam.y + halfH * (1 + margin)),
-  };
-}
-
-/**
- * 把一条长路径裁成若干段，只保留与局部窗口相交的部分。
- * 段之间用独立 moveTo 断开，避免蛇绕回来时把屏幕外的一段连成一条直线。
- */
-export function clipSnakeSegments(pts: [number, number][], r: WorldRect): [number, number][][] {
-  const segments: [number, number][][] = [];
-  let cur: [number, number][] | null = null;
-  let prevIn = false;
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i];
-    const inside = p[0] >= r.x0 && p[0] <= r.x1 && p[1] >= r.y0 && p[1] <= r.y1;
-    if (inside) {
-      if (!prevIn) {
-        cur = i > 0 ? [pts[i - 1]] : [];
-        cur.push(p);
-      } else {
-        cur!.push(p);
-      }
-    } else if (prevIn && cur) {
-      cur.push(p);
-      segments.push(cur);
-      cur = null;
-    }
-    prevIn = inside;
-  }
-  if (cur && cur.length > 1) segments.push(cur);
-  return segments;
-}
-
-/**
- * 裁剪的零分配版本：把可见段的"起止下标"写进 out（[start, end, start, end…]），
- * 返回段数。绘制时从 start-1 画到 end+1（两端各多带一个窗口外的点，路径才不断）。
- * 每帧不再新建段数组与点数组。
- */
-export function clipSnakeSegmentRanges(pts: [number, number][], r: WorldRect, out: number[]): number {
-  out.length = 0;
-  let prevIn = false;
-  let start = -1;
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i];
-    const inside = p[0] >= r.x0 && p[0] <= r.x1 && p[1] >= r.y0 && p[1] <= r.y1;
-    if (inside) {
-      if (!prevIn) start = i;
-    } else if (prevIn) {
-      out.push(start, i - 1);
-      start = -1;
-    }
-    prevIn = inside;
-  }
-  if (prevIn && start >= 0) out.push(start, pts.length - 1);
-  return out.length / 2;
-}
-
-/**
- * 摇杆 → 世界绝对朝向的换算（纯函数）：只依赖固定圆心和手指屏幕坐标，
- * 与镜头位置、蛇头坐标、世界大小毫无关系。圆心附近返回 null（不给方向）。
- */
-export function joystickAngle(joy: { x: number; y: number; r: number }, px: number, py: number): number | null {
-  const dx = px - joy.x;
-  const dy = py - joy.y;
-  if (Math.hypot(dx, dy) < 8) return null;
-  return Math.atan2(dy, dx);
-}
-
-/**
- * 摇杆手柄相对圆心的偏移（纯函数）。
- * - knob 为 null（松手/未操作）→ 回中 {0,0}，与蛇的朝向无关：
- *   摇杆是输入设备，只显示"手指把它推到哪"，不是蛇当前姿态的仪表盘。
- * - 拖动中 → 用手指位置，并 clamp 在半径内。
- */
-export function joystickKnobOffset(
-  joy: { x: number; y: number; r: number },
-  knob: { x: number; y: number } | null,
-  maxRatio = 0.82,
-) {
-  if (!knob) return { dx: 0, dy: 0 };
-  const dx = knob.x - joy.x;
-  const dy = knob.y - joy.y;
-  const d = Math.hypot(dx, dy) || 1;
-  const clamped = Math.min(d, joy.r * maxRatio);
-  return { dx: (dx / d) * clamped, dy: (dy / d) * clamped };
-}
+// 纯几何函数与常量继续从这里导出：外部（测试/其他模块）的导入路径不变
+export * from './sceneMath';
 
 interface Camera {
   x: number;
   y: number;
 }
 
-/**
- * DOM 写入去重：只有值真的变了才写样式。
- * 之前每帧无条件写 transform / opacity / display / background / class，
- * 即使值没变也会让浏览器做一次样式失效 + 重绘（conic-gradient 那条尤其贵）。
- */
-class DomWriter {
-  private styles = new WeakMap<HTMLElement, Map<string, string>>();
-  private classes = new WeakMap<HTMLElement, Map<string, boolean>>();
-
-  style(el: HTMLElement, prop: string, value: string) {
-    let m = this.styles.get(el);
-    if (!m) { m = new Map(); this.styles.set(el, m); }
-    if (m.get(prop) === value) return;
-    m.set(prop, value);
-    (el.style as unknown as Record<string, string>)[prop] = value;
-  }
-
-  cls(el: HTMLElement, name: string, on: boolean) {
-    let m = this.classes.get(el);
-    if (!m) { m = new Map(); this.classes.set(el, m); }
-    if (m.get(name) === on) return;
-    m.set(name, on);
-    el.classList.toggle(name, on);
-  }
-}
 
 interface DispSnake {
   x: number;
@@ -406,35 +124,6 @@ interface DispSnake {
   pts: [number, number][];
 }
 
-/** UI 层 DOM 节点集合 */
-interface SnakeUi {
-  root: HTMLDivElement;
-  hud: HTMLDivElement;
-  hudMode: HTMLDivElement;
-  hudScore: HTMLSpanElement;
-  hudPlayers: HTMLDivElement;
-  /** 排行榜下方的 buff 条（加速 / 磁吸 / 无敌） */
-  buffs: HTMLDivElement;
-  minimap: HTMLDivElement;
-  minimapDot: HTMLDivElement;
-  boost: HTMLDivElement;
-  boostRing: HTMLDivElement;
-  /** 闪电图标（SVG）：按钮上不显示文字 */
-  boostIcon: SVGSVGElement;
-  joystick: HTMLDivElement;
-  joyBase: HTMLDivElement;
-  joyKnob: HTMLDivElement;
-  hint: HTMLDivElement;
-  overlay: HTMLDivElement;
-  death: HTMLDivElement;
-  deathScore: HTMLDivElement;
-  /** 弹框底部提示（"\u5206\u6570\u5df2\u8bb0\u5165\u6392\u884c\u699c"） */
-  deathNote: HTMLDivElement;
-  deathRespawn: HTMLButtonElement;
-  deathExit: HTMLButtonElement;
-  /** 可选的帧率诊断浮层（?fps=1 开启） */
-  fps: HTMLDivElement | null;
-}
 
 export default class Scene2DSnake {
   logic: LogicSnake;
@@ -462,8 +151,6 @@ export default class Scene2DSnake {
   private colorSlots = new Map<string, number>();
   /** 食物/道具预渲染精灵：按 (类型, 半径) 缓存，避免每帧为每颗画多层圆 */
   private foodSprites = new Map<string, { canvas: HTMLCanvasElement; size: number }>();
-  /** buff 徽标里的道具图标（`GM-snake-49`）：与地图道具同一套画法，按 kind+皮肤缓存 */
-  private buffIcons = new Map<string, HTMLCanvasElement>();
   /**
    * 头圈护盾的**出现系数**（0~1，`GM-snake-49`）：只有半径需要过渡，圆心就是蛇头。
    *
@@ -479,29 +166,8 @@ export default class Scene2DSnake {
   private rectCache: { left: number; top: number } | null = null;
   /** DOM UI 层 */
   private ui: SnakeUi | null = null;
-  /** UI 脏检查签名：只有内容变化才写 DOM，连续量（位置/透明度）每帧直接写 transform/opacity */
-  private hudSig = '';
-  private overlaySig = '';
-  private boostLabelSig = '';
   /** 按住加速的 pointerId（松手/取消时收到同一个 id 才停） */
   private boostPointerId: number | null = null;
-  private hudPlayersSig = '';
-  /** buff 条的**结构**签名（哪几个 buff 亮着）：只有它变了才重建 DOM */
-  private buffKey = '';
-  /** buff 徽标缓存：倒计时每帧只改属性，不重建元素 */
-  private buffChips = new Map<string, HTMLSpanElement>();
-  /** 倒计时环里那根进度弧（`GM-snake-50` SVG 方案）：每帧只改 stroke-dashoffset */
-  private buffBars = new Map<string, SVGCircleElement>();
-  /**
-   * buff 满值（剩余时间见过的最大值）—— 倒计时环 100% 的基准。
-   *
-   * 时长由服务端道具规则决定（磁吸 9s / 无敌 4s），客户端不硬编码一份：
-   * 看到 buff 的第一帧剩余量就是满值；中途又吃一个续上更长的，基准自动抬高、环回满。
-   * buff 消失时清零，下一轮重新起算（`GM-snake-48`）。
-   */
-  private buffPeak: Record<'magnet' | 'star', number> = { magnet: 0, star: 0 };
-  /** DOM 写入去重器 */
-  private dom = new DomWriter();
   /** 当前渲染缩放（DPR 上限）：掉帧时自动下调，恢复后回升 */
   private renderScale = DPR_MAX;
   /** 刘海屏顶部安全区（px）：全屏对局里画布顶边 = 屏幕顶边，DOM 控件要给状态栏/刘海让位 */
@@ -517,10 +183,8 @@ export default class Scene2DSnake {
   private nameMap = new Map<string, string>();
   /** 存活蛇 id 集合（复用，避免每帧新建） */
   private aliveIds = new Set<string>();
-  /** 帧率诊断：统计窗口内的帧数 */
-  private fpsFrames = 0;
-  private fpsSince = 0;
-  private fpsText = '';
+  /** DOM HUD 层（排行榜 / buff / 小地图 / 摇杆 / 弹框 / 帧率）：拆到 sceneHud.ts */
+  private hud = new SnakeHud();
 
   // 输入状态（全部是屏幕坐标，与镜头/世界无关）
   /** 正在拖摇杆的那根手指 */
@@ -1196,7 +860,10 @@ export default class Scene2DSnake {
     const key = `${kind}:${radius}:${tier}:${assetId || '-'}`;
     let s = this.foodSprites.get(key);
     if (!s) {
-      const built = this.buildFoodSprite(kind, radius, tier, assetId);
+      const built = buildFoodSprite({
+        kind, radius, tier, assetId, scale: this.zoom, dpr: this.dpr,
+        image: this.skinImage(assetId),
+      });
       if (!built) return null;
       s = built;
       this.foodSprites.set(key, s);
@@ -1215,126 +882,6 @@ export default class Scene2DSnake {
   /** 皮肤图（已预加载）；未加载/不存在时返回 null */
   private skinImage(assetId: string | null | undefined): HTMLImageElement | null {
     return assetId ? assetImage(GAME_SLUG, assetId) : null;
-  }
-
-  /**
-   * 按类型与档位生成精灵：普通食物分三档（越小越暗）、残骸暗红、磁铁/星星画图标。
-   * 资源包给了皮肤图就直接贴图（光晕仍按配色画，保证大小/脉动/占位一致）。
-   */
-  private buildFoodSprite(
-    kind: number,
-    radius: number,
-    tier: number,
-    assetId: string | null = null,
-    /** 半径的倍率：地图上跟 zoom 走；buff 徽标里固定 1（与缩放无关） */
-    scale = this.zoom,
-    /**
-     * 紧凑画布（`GM-snake-50`）：只留图形本身那一点边，不带脉动余量。
-     *
-     * 地图上要 3.1r，是因为道具会按 `itemPulse` 放大到 1.12 倍，画布不留余量会切边。
-     * 徽标里的图标是静态的，留那圈空白等于把图形缩小到 2/3 —— 用户要的「里面的内容放大」
-     * 就是把这圈空白裁掉（2.35r），同一个 21px 的框，图形从 14px 变成 ≈19px。
-     */
-    tight = false,
-  ): { canvas: HTMLCanvasElement; size: number } | null {
-    if (typeof document === 'undefined') return null;
-    const r = radius * scale;
-    // 不留光晕的余量（GM-snake-45）：以前画布开到 5.2r 全是为了那圈半透明光晕，
-    // 现在只剩实体（2.05r）+ 脉动余量（1.12 倍），3.1r 就够。
-    const size = Math.ceil(r * (tight ? 2.35 : 3.1));
-    const c = document.createElement('canvas');
-    c.width = c.height = Math.ceil(size * this.dpr);
-    const g = c.getContext('2d');
-    if (!g) return null;
-    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    const mid = size / 2;
-    const color = kind === SNAKE_KIND_CORPSE
-      ? CORPSE_COLOR
-      : (kind === SNAKE_KIND_FOOD ? FOOD_COLORS[foodTierIndex(tier)] : (ITEM_COLORS[kind] || FOOD_COLORS[0]));
-
-    // GM-snake-46：道具**不画彩色底圆**（磁铁的蓝底被当成"蓝色边框"，星星的黄底同问题），
-    // 只留放大的白色图标；食物/残骸仍是实体圆（它们是"能吃的东西"，需要圆的身形）。
-    const isItem = kind === SNAKE_KIND_MAGNET || kind === SNAKE_KIND_STAR;
-    if (!isItem) {
-      g.beginPath();
-      g.arc(mid, mid, r, 0, TAU);
-      g.fillStyle = color;
-      g.fill();
-    }
-
-    const img = this.skinImage(assetId);
-    if (img) {
-      // 皮肤图画满主体圆（留一圈光晕），比矢量图标更有主题感
-      const d = r * 2.05;
-      g.drawImage(img, mid - d / 2, mid - d / 2, d, d);
-      return { canvas: c, size };
-    }
-
-    if (kind === SNAKE_KIND_MAGNET) {
-      // 马蹄形磁铁（`GM-snake-51`）：**一半蓝一半红** + 两腿末端一小段灰白磁极，
-      // 与 `public/skins/arcade/snake/items/magnet.svg` 同一套配色和比例。
-      // 不再画外围那圈深色描边 —— 它让 U 形看起来像个圆环（用户：「不要外围的圈」）。
-      const R = r * 0.95;
-      const lw = R * 0.48;
-      const cx = mid;
-      const cy = mid + R * 0.1;
-      const arcR = R * 0.58;
-      const legH = R * 0.62;
-      // 左右两半各画一遍**完整的** U（弧 + 两条腿），靠 clip 在中线硬切：
-      // 只画各自的半弧会露出断口，画两遍再切就正好在顶点接上。
-      const half = (left: boolean, color: string) => {
-        g.save();
-        g.beginPath();
-        g.rect(left ? 0 : cx, 0, cx, size);
-        g.clip();
-        g.beginPath();
-        g.arc(cx, cy, arcR, Math.PI, 0);
-        g.strokeStyle = color;
-        g.lineWidth = lw;
-        g.lineCap = 'butt';
-        g.stroke();
-        g.fillStyle = color;
-        g.fillRect(cx - arcR - lw / 2, cy, lw, legH);
-        g.fillRect(cx + arcR - lw / 2, cy, lw, legH);
-        g.restore();
-      };
-      half(true, '#3b82f6');   // 左：蓝（S 极）
-      half(false, '#ef4444');  // 右：红（N 极）
-      // 磁极：两腿末端的一小段灰白（约两成腿长）
-      const capH = legH * 0.26;
-      g.fillStyle = '#e2e8f0';
-      g.fillRect(cx - arcR - lw / 2, cy + legH - capH, lw, capH);
-      g.fillRect(cx + arcR - lw / 2, cy + legH - capH, lw, capH);
-    } else if (kind === SNAKE_KIND_STAR) {
-      // 五角星（无敌）：**描边（线框）**类型（`GM-snake-51`）——
-      // 不填实心、不垫底色，只留一圈同色轮廓 + 10% 的淡填充（纯空心在小尺寸下会糊成一条线）。
-      const drawStar = (rr: number, inner: number) => {
-        g.beginPath();
-        for (let i = 0; i < 10; i++) {
-          const ang = -Math.PI / 2 + (i * Math.PI) / 5;
-          const rad = i % 2 === 0 ? rr : inner;
-          const px = mid + Math.cos(ang) * rad;
-          const py = mid + Math.sin(ang) * rad;
-          if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
-        }
-        g.closePath();
-      };
-      g.lineJoin = 'round';
-      g.lineCap = 'round';
-      drawStar(r * 0.9, r * 0.38);
-      g.fillStyle = 'rgba(252,211,77,0.10)';
-      g.fill();
-      g.strokeStyle = '#fcd34d';
-      g.lineWidth = Math.max(2, r * 0.2);
-      g.stroke();
-    } else {
-      // 食物 / 残骸：高光
-      g.beginPath();
-      g.arc(mid - r * 0.28, mid - r * 0.28, r * 0.32, 0, TAU);
-      g.fillStyle = 'rgba(255,255,255,0.55)';
-      g.fill();
-    }
-    return { canvas: c, size };
   }
 
   private drawFood(now: number, view: WorldRect) {
@@ -1639,435 +1186,30 @@ export default class Scene2DSnake {
     });
   }
 
-  // ===== DOM UI 同步（同一个 rAF 内；所有写入都做去重，值没变就不碰 DOM） =====
+  // ===== DOM UI 同步（同一个 rAF 内；写入策略/签名去重都在 sceneHud.ts） =====
   private syncUi(now: number) {
     const ui = this.ui;
     if (!ui) return;
-    const s = this.state;
-    const showControls = s.status === 'playing' && !s.awaiting && s.alive;
-
-    // --- HUD 文本：脏检查 ---
-    // 标题只留「排行榜」，团队模式追加剩余时间（按秒量化，只在秒变化时写 DOM）
-    const left = s.endsIn > 0 ? Math.ceil(s.endsIn / 1000) : 0;
-    const clock = left > 0
-      ? ` · ${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`
-      : '';
-    const hudSig = `${s.todayBest}|${clock}`;
-    if (hudSig !== this.hudSig) {
-      ui.hudMode.textContent = `🏆 排行榜${clock}`;
-      // 顶部是今日全游戏最高分；自己的分数看下面榜单里高亮的那一行
-      ui.hudScore.textContent = String(s.todayBest || 0);
-      this.hudSig = hudSig;
-    }
-    // 排行榜签名：按分数排序后取前 10（分数/生死/名字任一变化才重建 DOM）
-    const top = s.snakes.length > 1 ? rankTopSnakes(s.snakes, 10) : [];
-    const playersSig = top
-      .map(({ snake }) => {
-        const name = s.players.find(p => p.id === snake.id)?.nickname || '';
-        return `${snake.id}:${name}:${snake.score}:${snake.alive ? 1 : 0}`;
-      }).join('|');
-    if (playersSig !== this.hudPlayersSig) {
-      this.renderPlayers(ui.hudPlayers, s);
-      this.hudPlayersSig = playersSig;
-    }
-
-    // --- buff 状态条（GM-snake-45 / 46 / 48）：排行榜下方的图标徽标 ---
-    const meSnake = s.snakes.find(x => x.mine);
-    const magnetLeft = meSnake && meSnake.alive ? Math.max(0, meSnake.magnet) : 0;
-    const starLeft = meSnake && meSnake.alive ? Math.max(0, meSnake.star) : 0;
-    const boostOn = !!s.boosting && !!s.alive;
-    // 每帧都刷：倒计时环是连续量（100% → 0%），量化到 100ms 会一格一格掉；
-    // renderBuffs 内部只在「哪几个 buff 亮着」变化时重建 DOM，其余帧只改一个 CSS 变量。
-    this.renderBuffs(
-      ui.buffs,
-      boostOn,
-      magnetLeft,
-      starLeft,
-      this.buffFrac('magnet', magnetLeft),
-      this.buffFrac('star', starLeft),
-    );
-
-    // --- 小地图：只标自己，白点位置变了才写 transform ---
-    const showMap = !!s.w && !!s.h && s.status !== 'waiting';
-    this.dom.style(ui.minimap, 'display', showMap ? '' : 'none');
-    if (showMap) {
-      const me = s.snakes.find(snake => snake.mine);
-      const m = snakeMinimapLayout(this.cssW, this.cssH, this.safeTop);
-      if (me && m.w > 12 && m.h > 12) {
-        const [px, py] = snakeMinimapSelfPoint(this.cssW, this.cssH, s.w, s.h, me.x, me.y, this.safeTop);
-        // 白点绝对定位在 minimap 容器内：换算成容器内的相对偏移（snakeMinimapSelfPoint 已含 6px 内边距）
-        // 量化到 0.5px：肉眼无差别，但能少写很多次 transform
-        const dx = Math.round((px - m.x) * 2) / 2;
-        const dy = Math.round((py - m.y) * 2) / 2;
-        this.dom.style(ui.minimapDot, 'transform', `translate(${dx}px, ${dy}px) translate(-50%, -50%)`);
-        this.dom.style(ui.minimapDot, 'display', '');
-      } else {
-        this.dom.style(ui.minimapDot, 'display', 'none');
-      }
-    }
-
-    // --- 加速按钮：按住即加速（无 CD），手指还按着就一直亮着，不会被身长扣到下限搞灰 ---
-    this.dom.style(ui.boost, 'display', showControls ? '' : 'none');
-    if (showControls) {
-      // 「按住」= 本地手指意图（boostHeld）；「生效」= 服务端物理判定（boosting）。
-      // 两个都要有：按住中但身长不足时加速不生效，按钮却仍然是亮的（不能变灰）。
-      const held = !!s.boostHeld;
-      // 加速门槛（可加速的最低身长）由服务端下发，客户端不硬编码
-      const enough = (s.length || 0) > (s.params?.boostMinLen ?? 120);
-      const effective = !!s.boosting;
-      this.dom.cls(ui.boost, 'ready', held || enough);
-      this.dom.cls(ui.boost, 'held', held);
-      this.dom.cls(ui.boost, 'boosting', effective);
-      this.dom.style(ui.boostRing, 'background', effective
-        ? 'rgba(56,189,248,0.55)'
-        : (held ? 'rgba(56,189,248,0.38)' : (enough ? 'rgba(56,189,248,0.22)' : 'rgba(148,163,184,0.15)')));
-      // 按钮上不显示文字，只有闪电图标；状态文案放到 title 里（悬停可见 + 读屏可读）
-      const label = held
-        ? (effective ? '松开停止加速' : '按住中 · 身长不足，暂不加速')
-        : (enough ? '按住加速' : '按住加速 · 身长不足时不加速');
-      if (label !== this.boostLabelSig) {
-        ui.boost.title = label;
-        ui.boost.setAttribute('aria-label', label);
-        this.boostLabelSig = label;
-      }
-    }
-
-    // --- 摇杆：手柄只由 joyKnob（手指输入）决定；松手回中，绝不镜像蛇朝向 ---
-    this.dom.style(ui.joystick, 'display', showControls ? '' : 'none');
-    if (showControls) {
-      // 没在拖动时手柄停在圆心（写一次即可，靠 CSS transition 平滑回中）；
-      // 拖动时才每帧跟随手指。
-      const j = this.joystick();
-      if (this.joyKnob) {
-        const off = joystickKnobOffset(j, this.joyKnob);
-        this.dom.style(ui.joyKnob, 'transform', `translate(${(j.r + off.dx).toFixed(1)}px, ${(j.r + off.dy).toFixed(1)}px) translate(-50%, -50%)`);
-      } else {
-        this.dom.style(ui.joyKnob, 'transform', `translate(${j.r}px, ${j.r}px) translate(-50%, -50%)`);
-      }
-      this.dom.cls(ui.joystick, 'active', this.joyPointerId !== null && this.touchLocked);
-    } else if (this.joyPointerId !== null) {
-      // 死亡瞬间松开输入，避免复活后手柄卡在旧位置
-      this.deathReset();
-    }
-
-    // --- 开场提示：7s 淡出（透明度量化到 0.05，变化时才写） ---
-    if (s.status === 'playing' && s.alive) {
-      const age = now - this.startedAt;
-      const alpha = age > 7000 ? 0 : (age < 5500 ? 1 : Math.max(0, 1 - (age - 5500) / 1500));
-      const q = Math.round(alpha * 20) / 20;
-      this.dom.style(ui.hint, 'opacity', q.toFixed(2));
-      this.dom.style(ui.hint, 'display', q > 0 ? '' : 'none');
-    } else {
-      this.dom.style(ui.hint, 'display', 'none');
-    }
-
-    // --- 中央提示 / 死亡卡片：按状态签名切换 ---
-    this.syncOverlay(ui, s, now);
-
-    // --- 帧率诊断（?fps=1 才显示）：fps / 帧耗时 / 当前画质档位 ---
-    if (ui.fps) {
-      this.fpsFrames++;
-      if (!this.fpsSince) this.fpsSince = now;
-      const span = now - this.fpsSince;
-      if (span >= 500) {
-        const fps = Math.round(this.fpsFrames * 1000 / span);
-        const text = `fps ${fps} · ${this.lastFrameGap.toFixed(1)}ms · 画质 ${this.renderScale.toFixed(2)}x`;
-        if (text !== this.fpsText) {
-          this.fpsText = text;
-          ui.fps.textContent = text;
-        }
-        this.fpsFrames = 0;
-        this.fpsSince = now;
-      }
-    }
-  }
-
-  /**
-   * buff 状态条：加速（按住即生效，不算剩余时间）/ 磁吸 / 无敌（带剩余秒数）。
-   *
-   * 为什么放在这里：原来加速是头部一圈半透明光环、磁吸是头部一圈很大的
-   * 半透明圆（半径 220px）—— 深色地图上两个都看不清，还会把蛇头压暗。
-   * 改成排行榜下方的文字牌，当前有哪些 buff、剩多久一目了然。
-   * 没有 buff 时整条隐藏 —— 它挂在榜单下面，空着会白占一块。
-   */
-  /** 剩余时间 → 倒计时环占比（0~1）。buff 消失时基准清零，下一轮从 100% 起 */
-  private buffFrac(kind: 'magnet' | 'star', left: number): number {
-    if (!(left > 0)) {
-      this.buffPeak[kind] = 0;
-      return 0;
-    }
-    if (left > this.buffPeak[kind]) this.buffPeak[kind] = left;
-    const peak = this.buffPeak[kind];
-    return peak > 0 ? Math.min(1, left / peak) : 1;
-  }
-
-  /**
-   * buff 徽标里的道具图标（`GM-snake-49`）。
-   *
-   * 用户口径：「磁吸和无敌的 buff 使用道具的皮肤」—— 不另画一套图标，
-   * 直接复用地图道具的精灵生成（`buildFoodSprite`）：manifest 配了道具皮肤图就贴图，
-   * 没配就是磁铁 / 五角星的矢量画法，和场上那颗长得**一模一样**。
-   * 半径固定 8px、倍率 1（与地图 zoom 解耦），按 `kind + 皮肤 id` 缓存一张画布。
-   * `GM-snake-50`：走 tight 画布 —— 徽标只要图形本身，不要那圈为脉动预留的空白。
-   */
-  private buffIcon(kind: number): HTMLCanvasElement | null {
-    const assetId = this.foodAssetOf(kind, 0);
-    const key = `${kind}:${assetId || '-'}`;
-    const hit = this.buffIcons.get(key);
-    if (hit) return hit;
-    const built = this.buildFoodSprite(kind, 8, 0, assetId, 1, true);
-    if (!built) return null;
-    this.buffIcons.set(key, built.canvas);
-    return built.canvas;
-  }
-
-  /**
-   * buff 徽标（`GM-snake-46` 只留图标；`GM-snake-48` 加倒计时外环）。
-   *
-   * 时效性 buff（磁吸 / 无敌）的外环从 100% 顺时针收到 0%，到 0 时整块消失 ——
-   * 环就是剩余时间，比数字直观，也不用再往徽标里塞秒数。
-   * 加速是「按住就加速、没有时长」，所以没有环。
-   */
-  private renderBuffs(
-    container: HTMLDivElement,
-    boost: boolean,
-    magnetMs: number,
-    starMs: number,
-    magnetFrac: number,
-    starFrac: number,
-  ) {
-    // GM-snake-49：磁吸 / 无敌不再用内联 SVG，改成**道具自己的皮肤**
-    // （地图上那颗道具怎么画，徽标里就怎么画；没配图时就是磁铁 / 五角星的矢量画法）
-    const chips: {
-      cls: string;
-      title: string;
-      icon: string;
-      art: HTMLCanvasElement | null;
-      frac: number;
-      /** 有时长 → 带倒计时环（加速是按住即生效，没有时长） */
-      timed: boolean;
-    }[] = [];
-    if (boost) {
-      chips.push({
-        cls: 'snake-buff boost',
-        title: '加速中',
-        icon: BUFF_ICONS.boost,
-        art: null,
-        frac: 1,
-        timed: false,
-      });
-    }
-    if (magnetMs > 0) {
-      chips.push({
-        cls: 'snake-buff magnet timed',
-        title: '磁吸中',
-        icon: BUFF_ICONS.magnet,
-        art: this.buffIcon(SNAKE_KIND_MAGNET),
-        frac: magnetFrac,
-        timed: true,
-      });
-    }
-    if (starMs > 0) {
-      chips.push({
-        cls: 'snake-buff star timed',
-        title: '无敌中',
-        icon: BUFF_ICONS.star,
-        art: this.buffIcon(SNAKE_KIND_STAR),
-        frac: starFrac,
-        timed: true,
-      });
-    }
-
-    // 结构只在「哪几个 buff 亮着」变了才重建：倒计时是每帧改一个属性，不碰 DOM 结构
-    const key = chips.map(c => c.cls).join(',');
-    if (key !== this.buffKey) {
-      this.buffKey = key;
-      this.buffChips.clear();
-      this.buffBars.clear();
-      container.replaceChildren();
-      for (const c of chips) {
-        const chip = document.createElement('span');
-        chip.className = c.cls;
-        chip.title = c.title;
-        chip.setAttribute('aria-label', c.title);
-        // 内容先画，环最后盖上去 —— `innerHTML` 会清空已有子节点
-        if (c.art) {
-          // 画布是缓存复用的：换 chip 时只是把它挪到新节点里
-          c.art.className = 'snake-buff-art';
-          chip.appendChild(c.art);
-        } else {
-          chip.innerHTML = c.icon;
-        }
-        if (c.timed) {
-          const bar = this.buildBuffRing(chip);
-          this.buffBars.set(c.cls, bar);
-        }
-        container.appendChild(chip);
-        this.buffChips.set(c.cls, chip);
-      }
-    }
-    // 倒计时环：每帧只写 `stroke-dashoffset`（100 = 空，0 = 满）
-    for (const c of chips) {
-      const bar = this.buffBars.get(c.cls);
-      if (!bar) continue;
-      const left = Math.max(0, Math.min(1, c.frac));
-      bar.setAttribute('stroke-dashoffset', String(((1 - left) * 100).toFixed(2)));
-    }
-    // 每帧都会走到这里，display 只在真的变了才写（避免每帧一次无意义的样式失效）
-    const want = chips.length ? '' : 'none';
-    if (container.style.display !== want) container.style.display = want;
-  }
-
-  /**
-   * 倒计时环（`GM-snake-50`）：一层 SVG，两条同心圆 —— 暗色轨道 + 进度弧。
-   *
-   * 为什么不再用 `conic-gradient`：它按角度切断，端点必然是**直角**（做不出圆头），
-   * 而且要靠 `mask` 抠细边，最细也就 3px，26px 的框上看着又粗又闷。
-   * SVG 弧用 `stroke-linecap: round` 两头直接是圆的，线宽 2px 想多细都行；
-   * `pathLength="100"` 之后 `stroke-dasharray: 100` 的单位就是「整圈的 1%」，
-   * 每帧只需要写 `stroke-dashoffset = (1 - 占比) × 100`。
-   *
-   * @returns 进度弧节点，交给 `buffBars` 缓存，每帧更新
-   */
-  private buildBuffRing(chip: HTMLElement): SVGCircleElement {
-    const NS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('class', 'snake-buff-ring');
-    svg.setAttribute('viewBox', '0 0 26 26');
-    svg.setAttribute('aria-hidden', 'true');
-    let bar: SVGCircleElement | null = null;
-    for (const cls of ['track', 'bar'] as const) {
-      const circle = document.createElementNS(NS, 'circle');
-      circle.setAttribute('class', cls);
-      circle.setAttribute('cx', '13');
-      circle.setAttribute('cy', '13');
-      // r=11.5 + 半根线宽 1 = 12.5，留 0.5 余量，圆头不会顶到视口边界被切
-      circle.setAttribute('r', '11.5');
-      if (cls === 'bar') {
-        circle.setAttribute('pathLength', '100');
-        circle.setAttribute('stroke-dasharray', '100');
-        circle.setAttribute('stroke-dashoffset', '100');
-        bar = circle;
-      }
-      svg.appendChild(circle);
-    }
-    chip.appendChild(svg);
-    return bar!;
-  }
-
-  private renderPlayers(container: HTMLDivElement, s: SnakeView) {
-    container.replaceChildren();
-    if (s.snakes.length <= 1) return;
-    // 排行榜：按分数从高到低取前 10 名（自己一定在里面 —— 否则看不到自己的名次）
-    this.syncColorSlots();
-    const top = rankTopSnakes(s.snakes, 10);
-    top.forEach(({ snake, rank }, i) => {
-      const row = document.createElement('div');
-      row.className = 'snake-player-row'
-        + (snake.mine ? ' me' : '')
-        + (snake.alive ? '' : ' dead');
-      const rankEl = document.createElement('span');
-      rankEl.className = 'snake-player-rank';
-      rankEl.textContent = String(rank);
-      const dot = document.createElement('span');
-      dot.className = 'snake-player-dot';
-      // 圆点用玩家固定色槽（与蛇身同色）：按名次取色会让人一死就变色
-      dot.style.background = this.colorOf(snake);
-      const name = document.createElement('span');
-      name.className = 'snake-player-name' + (snake.mine ? ' me' : '');
-      const raw = s.players.find(p => p.id === snake.id)?.nickname || `玩家${i + 1}`;
-      // 团队模式：名字前挂队伍标签
-      name.textContent = snake.team
-        ? `${snake.team}·${raw.length > 7 ? `${raw.slice(0, 7)}…` : raw}`
-        : (raw.length > 8 ? `${raw.slice(0, 8)}…` : raw);
-      const score = document.createElement('span');
-      score.className = 'snake-player-score';
-      // 死掉的蛇照样显示分数（死亡瞬间已结算上榜），不再写"等待重生"：
-      // 那样一旦有人/人机离场后没被清掉，榜单上会永远挂一行等待重生的僵尸条目。
-      score.textContent = String(snake.score);
-      row.append(rankEl, dot, name, score);
-      container.appendChild(row);
-    });
-  }
-
-  private syncOverlay(ui: SnakeUi, s: SnakeView, now: number) {
-    let kind = '';
-    let title = '';
-    let sub = '';
-    if (s.status === 'waiting') {
-      if (s.variant === 'endless') {
-        if (now - this.startedAt >= 3000) {
-          kind = 'notice'; title = '连接中…'; sub = '正在进入对局';
-        }
-      } else {
-        kind = 'notice'; title = '等待对局开始'; sub = '进入房间后会自动开局';
-      }
-    } else if (s.status === 'over') {
-      kind = 'notice';
-      if (s.variant === 'team') {
-        const winner = s.snakes.find(x => x.id === s.winner);
-        const name = winner ? (s.players.find(p => p.id === winner.id)?.nickname || '玩家') : '';
-        const team = winner?.team || '';
-        title = name ? `${team ? team + ' ' : ''}${name} 获胜` : '平局';
-      } else {
-        title = '本局结束';
-      }
-      sub = `本局最高 ${s.best} 分`;
-    } else if (!s.alive && (s.snakes.some(x => x.mine) || s.variant === 'team')) {
-      // 团队模式下即使服务端把死蛇摘掉了也要给弹框：关闭键已删除，
-      // 没有弹框就没有任何退出口（`GM-snake-45` 的收尾）。
-      // 自己死了 → 出局弹框（GM-snake-45）。
-      // 无尽模式有「重生 / 退出」；团队模式本局对玩家已经结束（不会复活），
-      // 弹框里只有「退出」。对战屏幕已经去掉关闭键，
-      // 这个弹框是对局中唯一的出口。
-      kind = 'death';
-    } else if (!s.alive) {
-      // 没有自己的蛇（观战者）：只提示，不给操作
-      kind = 'notice'; title = '已出局'; sub = '对局已结束';
-    }
-    // 无敌不再用顶部文字提示：蛇头的半透明遮罩圆已经表达了（GM-snake-36）
-
-    // 出局卡片里的名次/分数会随结算变化，签名要带上，否则弹框停在第一帧的数字上
-    const myScore = s.snakes.find(x => x.mine)?.score ?? s.score;
-    const myRank = myScore > 0
-      ? 1 + s.snakes.filter(x => (x.score || 0) > myScore).length
-      : 0;
-    const sig = `${kind}|${title}|${sub}|${myScore}|${myRank}|${s.snakes.length}|${s.todayBest}`;
-    if (sig === this.overlaySig) return;
-    this.overlaySig = sig;
-
-    ui.overlay.replaceChildren();
-    ui.overlay.className = 'snake-overlay';
-    ui.overlay.style.display = kind ? '' : 'none';
-    ui.death.style.display = kind === 'death' ? '' : 'none';
-    if (kind === 'death') {
-      // GM-snake-46：弹框里补上**名次**（用户反馈「弹框里没数据」就是要看排名），
-      // 名次按场上所有蛇的分数算，跟左侧榜单口径一致。
-      const total = s.snakes.length;
-      ui.deathScore.textContent = myRank > 0 && total > 1
-        ? `第 ${myRank} 名 / 共 ${total} 条蛇 · 本局 ${myScore} 分`
-        : `本局得分 ${myScore} · 最高 ${s.best}`;
-      ui.deathNote.textContent = s.variant === 'team'
-        ? `本局已结束，分数已记入排行榜${s.todayBest > 0 ? ` · 今日最高 ${s.todayBest}` : ''}`
-        : `分数已记入排行榜${s.todayBest > 0 ? ` · 今日最高 ${s.todayBest}` : ''}`;
-      // 只有无尽模式能重生；团队模式出局就是真出局，留一个「重生」只会被点到不生效
-      const canRespawn = s.variant === 'endless' && s.awaiting;
-      ui.deathRespawn.style.display = canRespawn ? '' : 'none';
-    } else if (kind === 'notice') {
-      const card = document.createElement('div');
-      card.className = 'snake-notice-card';
-      const t = document.createElement('div');
-      t.className = 'snake-notice-title';
-      t.textContent = title;
-      card.appendChild(t);
-      if (sub) {
-        const d = document.createElement('div');
-        d.className = 'snake-notice-sub';
-        d.textContent = sub;
-        card.appendChild(d);
-      }
-      ui.overlay.appendChild(card);
-    }
+    this.hud.sync({
+      ui,
+      state: this.state,
+      cssW: this.cssW,
+      cssH: this.cssH,
+      safeTop: this.safeTop,
+      dpr: this.dpr,
+      joyKnob: this.joyKnob,
+      joyPointerId: this.joyPointerId,
+      touchLocked: this.touchLocked,
+      startedAt: this.startedAt,
+      renderScale: this.renderScale,
+      lastFrameGap: this.lastFrameGap,
+      joystick: () => this.joystick(),
+      deathReset: () => this.deathReset(),
+      colorOf: snake => this.colorOf(snake),
+      syncColorSlots: () => this.syncColorSlots(),
+      foodAssetOf: (kind, tier) => this.foodAssetOf(kind, tier),
+      skinImage: assetId => this.skinImage(assetId),
+    }, now);
   }
 }
 

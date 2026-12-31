@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { snakeRenderCompact, snakeRenderSource } from './snake-source';
 
 const ROOT = join(import.meta.dir, '..');
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
@@ -21,7 +22,7 @@ const compact = (s: string) => s.replace(/\s+/g, '');
 
 describe('GM-46 渲染层：道具 / buff / 小地图 / 弹框', () => {
   test('道具不再画彩色底圆（磁铁没有蓝边、星星没有黄底），图标放大', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain('constisItem=kind===SNAKE_KIND_MAGNET||kind===SNAKE_KIND_STAR');
     expect(ts).toContain('if(!isItem)');
     // 磁铁图标 0.95r（GM-50 从 0.82 又放大一档），星星 0.9r 描边（GM-51 改线框后缩了一点）
@@ -32,7 +33,7 @@ describe('GM-46 渲染层：道具 / buff / 小地图 / 弹框', () => {
   });
 
   test('buff 只留图标，不再写文案', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain('BUFF_ICONS');
     expect(ts).toContain('chip.innerHTML=c.icon');
     // 牌子里不再有「加速中 / 磁吸 N.Ns」这种可见文字（只剩 title/aria-label）
@@ -44,26 +45,26 @@ describe('GM-46 渲染层：道具 / buff / 小地图 / 弹框', () => {
   });
 
   test('小地图顶到安全区 + 10（原为躲关闭键留 60）', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain('return{x:Math.max(12,cssW-w-12),y:topInset+10,w,h}');
   });
 
   test('出局弹框显示名次（第 N 名 / 共 M 条蛇）', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain('第${myRank}名/共${total}条蛇');
     // 名次算进签名，结算后弹框里的数字会跟着刷新
     expect(ts).toContain('${myRank}');
   });
 
   test('HUD 顶部显示今日全游戏最高分，而不是自己的分数', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain('ui.hudScore.textContent=String(s.todayBest||0)');
     expect(ts).toContain("hudBestLabel.textContent='今日最高'");
     const logic = compact(read('src/games/snake/Logic.ts'));
     expect(logic).toContain('this.todayBest=snap.todayBest');
     expect(logic).toContain('todayBest:this.todayBest');
     // 服务端快照要带这个字段
-    const api = compact(read('../hardcore-gamers-api/src/services/SnakeRuntimeService.ts'));
+    const api = compact(read('../server/src/services/SnakeRuntimeService.ts'));
     expect(api).toContain('todayBest:this.todayBestScore()');
   });
 });
@@ -71,7 +72,7 @@ describe('GM-46 渲染层：道具 / buff / 小地图 / 弹框', () => {
 describe('GM-46 皮肤预览与对局同一套头部', () => {
   test('预览与对局都调同一个 drawSnakeHead', () => {
     expect(read('src/games/snake/head.ts')).toContain('export function drawSnakeHead');
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain("import{drawSnakeHead}from'./head';");
     expect(ts).toContain('drawSnakeHead(ctx,hx,hy,angle');
     const pv = compact(read('src/components/SkinPreview.tsx'));
@@ -93,14 +94,14 @@ describe('GM-46 皮肤预览与对局同一套头部', () => {
 
 describe('GM-46 服务端数值：道具更多、更久', () => {
   test('道具数量 8 → 16，磁铁 9s / 星星 4s', () => {
-    const rules = compact(read('../hardcore-gamers-api/src/games/snake/rules.ts'));
+    const rules = compact(read('../server/src/games/snake/rules.ts'));
     expect(rules).toContain('exportconstSNAKE_ITEM_COUNT=16');
     expect(rules).toContain("key:'magnet',label:'磁铁',weight:50,radius:15,durationMs:9000");
     expect(rules).toContain("key:'star',label:'星星',weight:50,radius:15,durationMs:4000");
   });
 
   test('出生护盾与星星用同一套护盾色', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain("constSHIELD_RGB='96,165,250'");
     // 不再按 star/invincible 分成两种颜色
     expect(ts).not.toContain("'251,191,36'");

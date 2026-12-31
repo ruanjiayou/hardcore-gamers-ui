@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import LogicSnake from '../src/games/snake/Logic';
+import { snakeRenderCompact, snakeRenderSource } from './snake-source';
 
 const ROOT = join(import.meta.dir, '..');
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
@@ -40,7 +41,7 @@ const mySnake = (id = 'p1', alive = true) => ({
 
 describe('GM-49 无敌罩只罩蛇头', () => {
   test('圆心就是蛇头，半径 = 身半径的倍数 + 固定像素（GM-50 已放大到 1.5）', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain('constcx=hx;constcy=hy;');
     expect(ts).toContain('this.state.radius*1.5*this.zoom+SHIELD_PAD_PX');
     // 整身包围盒那一套彻底删掉（连函数都不该留着）
@@ -49,7 +50,7 @@ describe('GM-49 无敌罩只罩蛇头', () => {
   });
 
   test('只有出现系数做过渡：0.2 起步、τ=60ms 扩散到 1', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain('return0.2+0.8*next;');
     expect(ts).toContain('1-Math.exp(-dt/60)');
     // 圆心不平滑（否则快速移动时圈会拖在头后面）
@@ -70,12 +71,13 @@ describe('GM-49 buff 环改成淡蓝', () => {
 
 describe('GM-49 buff 徽标用道具皮肤', () => {
   test('图标走地图道具的精灵生成（有皮肤贴皮肤、没有就是矢量道具）', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain('privatebuffIcon(kind');
     // GM-snake-50：末位 tight=true —— 徽标只要图形本身，不要脉动预留的空白
-    expect(ts).toContain('this.buildFoodSprite(kind,8,0,assetId,1,true)');
+    // 精灵生成已改成具名参数（可读性），半径 8 / 倍率 1 / tight 画布的语义不变
+    expect(ts).toContain('buildFoodSprite({kind,radius:8,tier:0,assetId,scale:1,dpr:ctx.dpr,tight:true,image:ctx.skinImage(assetId)');
     // 半径倍率固定 1：徽标与地图缩放无关
-    expect(ts).toContain('scale=this.zoom');
+    expect(ts).toContain('scale:this.zoom');
     // 徽标里放画布而不是内联 SVG
     expect(ts).toContain("c.art.className='snake-buff-art'");
     expect(ts).toContain('chip.appendChild(c.art)');

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { snakeRenderCompact, snakeRenderSource } from './snake-source';
 
 const ROOT = join(import.meta.dir, '..');
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
@@ -18,7 +19,7 @@ const compact = (s: string) => s.replace(/\s+/g, '');
 
 describe('GM-50 buff 倒计时环：细线 + 圆头', () => {
   const css = compact(read('src/pages/game/snake/styles/room.css'));
-  const ts = compact(read('src/games/snake/Scene2D.ts'));
+  const ts = snakeRenderCompact();
 
   test('不再用 conic-gradient + mask（那套端点必然是直角、最细也有 3px）', () => {
     // 只断言「规则」不在了：注释里还留着对老方案的说明
@@ -57,7 +58,7 @@ describe('GM-50 buff 倒计时环：细线 + 圆头', () => {
 
 describe('GM-50 徽标去掉外围的圈，图标放大', () => {
   const css = compact(read('src/pages/game/snake/styles/room.css'));
-  const ts = compact(read('src/games/snake/Scene2D.ts'));
+  const ts = snakeRenderCompact();
 
   test('基类只剩定位框（底板只给加速，见 snake.gm51.test.ts）', () => {
     const block = css.slice(css.indexOf('.snake-buff{'), css.indexOf('.snake-buff-ring'));
@@ -72,9 +73,10 @@ describe('GM-50 徽标去掉外围的圈，图标放大', () => {
 
   test('图标画布放大：21px + tight 画布（裁掉为脉动预留的 3.1r 余量）', () => {
     expect(css).toContain('.snake-buff-art{width:21px;height:21px;');
-    expect(ts).toContain('constsize=Math.ceil(r*(tight?2.35:3.1))');
+    expect(ts).toContain('Math.ceil(r*(tight?2.35:3.1))');
     // 徽标走 tight，地图上的道具仍留脉动余量
-    expect(ts).toContain('this.buildFoodSprite(kind,8,0,assetId,1,true)');
+    // 精灵生成已改成具名参数（可读性），半径 8 / 倍率 1 / tight 画布的语义不变
+    expect(ts).toContain('buildFoodSprite({kind,radius:8,tier:0,assetId,scale:1,dpr:ctx.dpr,tight:true,image:ctx.skinImage(assetId)');
     // 图标尺寸用独立类名，别让 `.snake-buff svg` 把倒计时环也改小
     expect(css).toContain('.snake-buff-icon');
     expect(css.includes('.snake-buffsvg')).toBe(false);
@@ -89,7 +91,7 @@ describe('GM-50 徽标去掉外围的圈，图标放大', () => {
 });
 
 describe('GM-50 无敌罩更大', () => {
-  const ts = compact(read('src/games/snake/Scene2D.ts'));
+  const ts = snakeRenderCompact();
 
   test('半径 1.25 → 1.5 个身半径，外扩 7 → 8 屏幕像素', () => {
     expect(ts).toContain('constSHIELD_PAD_PX=8');

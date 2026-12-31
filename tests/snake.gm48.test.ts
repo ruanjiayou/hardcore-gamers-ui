@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TAIL_SPAN, tailPose, trimTail } from '../src/games/snake/skin';
+import { snakeRenderCompact, snakeRenderSource } from './snake-source';
 
 const ROOT = join(import.meta.dir, '..');
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
@@ -51,7 +52,7 @@ function distToPath(p: [number, number], pts: readonly [number, number][]): numb
 
 describe('GM-48 时效性 buff 的倒计时边框', () => {
   test('徽标带 timed 类，时效性 buff 才有外环', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     // 磁吸 / 无敌是时效性的 → 挂 timed；加速是按住就有效，没有环
     expect(ts).toContain("cls:'snake-buffmagnettimed',");
     expect(ts).toContain("cls:'snake-buffstartimed',");
@@ -63,7 +64,7 @@ describe('GM-48 时效性 buff 的倒计时边框', () => {
   });
 
   test('占比由剩余时间实时驱动：每帧改属性，不重建 DOM', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     // GM-snake-50：从写 CSS 变量 `--p` 换成写 SVG 的 stroke-dashoffset
     expect(ts).toContain("setAttribute('stroke-dashoffset'");
     // 结构签名只是「哪几个 buff 亮着」，不含时间 → 时间变化不触发 replaceChildren
@@ -72,7 +73,7 @@ describe('GM-48 时效性 buff 的倒计时边框', () => {
   });
 
   test('100% 的基准取「见过的最大剩余量」，不硬编码时长；消失后清零重算', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain('privatebuffFrac(kind');
     expect(ts).toContain('if(left>this.buffPeak[kind])this.buffPeak[kind]=left');
     expect(ts).toContain('this.buffPeak[kind]=0');
@@ -84,7 +85,7 @@ describe('GM-48 时效性 buff 的倒计时边框', () => {
 
 describe('GM-48 无敌罩（口径已被 GM-snake-49 覆盖：只罩蛇头）', () => {
   test('外扩仍是固定屏幕像素，但半径不再来自整条蛇的包围盒', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain('constSHIELD_PAD_PX=8');
     // 头圈：1.5 个身半径（GM-snake-50 从 1.25 放大）+ 固定 8px
     expect(ts).toContain('this.state.radius*1.5*this.zoom+SHIELD_PAD_PX');
@@ -128,7 +129,7 @@ describe('GM-48 尾巴：绕关节旋转（不是图心 / 最远点）', () => {
   });
 
   test('渲染：旋转中心在关节，图心沿尾巴方向偏移；预览走同一个函数', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain('tailPose(pts,R,TAIL_SPAN*R)');
     expect(ts).toContain('ctx.translate(jx,jy)');
     expect(ts).toContain('ctx.drawImage(img,-d/2,off-d/2,d,d)');

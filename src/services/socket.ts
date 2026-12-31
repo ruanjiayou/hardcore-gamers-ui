@@ -7,10 +7,13 @@ let socket: Socket | null = null;
 function createSocket(): Socket {
   const s = io(window.location.origin.replace('http', 'ws'), {
     auth: { token: store.auth.token },
-    reconnection: false,
+    // UI-113：切网 / 切后台 / 短暂断网后必须自己回来，否则只能靠用户手动刷新。
+    // 不设 reconnectionAttempts 上限：移动端网络可能很久才恢复，放弃重连等于永久掉线。
+    // 回房频道由服务端负责（SB-067），客户端不补发 join-room。
+    reconnection: true,
     reconnectionDelay: 1000,
     reconnectionDelayMax: 5000,
-    reconnectionAttempts: 5,
+    randomizationFactor: 0.3,
     transports: ['websocket', 'polling'],
     upgrade: true,
     rejectUnauthorized: false

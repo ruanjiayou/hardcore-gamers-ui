@@ -1,0 +1,34 @@
+name: CI
+
+# 大厅：单测 → 类型检查 → 生产构建。
+# 全部用例纳入门禁（2026-12-04）：原先被排除的 `snake.gm51` 已修好 ——
+# 道具资源图断言改为「本地有 server/public 才校验内容，没有就跳过」，
+# 所以单独 clone 这个仓库也能跑全绿。
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: bun-1.5
+    container:
+      image: oven/bun:1.5-debian
+      volumes:
+        - /volume1/static/games:/www
+    steps:
+      - uses: actions/checkout@v4
+      - name: install
+        run: bun install --frozen-lockfile
+      - name: test
+        run: bun test
+      - name: typecheck
+        run: npx tsc --noEmit
+      - name: build
+        run: bun run build
+      - name: deploy
+        run: |
+          mkdir -p /www/lobby
+          rm -rf /www/lobby/*
+          cp -r lobby/* /www/lobby/

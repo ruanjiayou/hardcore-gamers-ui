@@ -3,6 +3,8 @@ import { FishGame } from '../../../games/fish';
 import { mergeRun, readCareer, writeCareer, type Career } from '../../../games/fish/career';
 import { SKINS, skinByKey, skinState, unlockProgress, unlockText, type Skin } from '../../../games/fish/skins';
 import { lobbyUrl } from '../../../navigation';
+import { getSocket, socketEvents } from '../../../services/socket';
+import store from '../../../stores';
 import './styles/fish.css';
 
 /**
@@ -44,6 +46,40 @@ export default function FishApp() {
   // 建游戏时要读「当前皮肤」，但不想为了皮肤变化重建整局
   const careerRef = useRef<Career>(career);
   careerRef.current = career;
+  /**
+   * UI-115 / SB-070：本局对应的服务端临时局（`lobby:quick-start`）。
+   * 游客、socket 未连接或快开失败时为 null —— 本地照玩，只是不进排行榜。
+   */
+  const runRef = useRef<{ room_id: string; match_id: string; player_id: string } | null>(null);
+
+  const beginRun = useCallback(() => {
+    runRef.current = null;
+    if (!store.auth.isLoggedIn || !getSocket()) return;
+    socketEvents.quickStart('fish', undefined, (ok, data: any) => {
+      if (ok && data?.match_id && data?.player_id) {
+        runRef.current = { room_id: data.room_id, match_id: data.match_id, player_id: data.player_id };
+      }
+    });
+  }, []);
+
+  /** 上报本局分数：`done` 之后由服务端按最高分记榜（$max），并退掉临时房 */
+  const reportScore = useCallback((score: number, done: boolean) => {
+    const run = runRef.current;
+    if (!run) return;
+    if (done) runRef.current = null;
+    const socket = getSocket();
+    if (!socket) return;
+    socket.emit('room:player-action', run.match_id, {
+      player_id: run.player_id,
+      score,
+      done,
+    }, () => {
+      // 结算完成后再退房：临时房离开即销毁，同时清掉 players.room_id，
+      // 否则下次连接会被「自动回房」（SB-067）带回一个已经结束的房间。
+      if (!done) return;
+      socket.emit('room:leave', { room_id: run.room_id, player_id: run.player_id }, () => { });
+    });
+  }, []);
 
   // 竖屏检测：横屏是本作的硬要求（视野、按钮布局都是按横向设计的）
   useEffect(() => {
@@ -66,6 +102,8 @@ export default function FishApp() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     gameRef.current?.destroy();
+    // 正式开局才建服务端临时局；准备态（封面）不占房间
+    if (autoStart) beginRun();
 
     const seed = (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
     const game = new FishGame(canvas, { seed, skin: careerRef.current.skin });
@@ -80,6 +118,8 @@ export default function FishApp() {
         fired: game.logic.state.fired,
       };
       setResult(r);
+      // UI-115：本局分数交给服务端记榜（游客 / 未连接时自动跳过）
+      reportScore(r.score, true);
       // 生涯战绩：击杀累加、等级/分数取纪录（皮肤解锁就看这三项）
       setCareer(prev => {
         const next = mergeRun(prev, r);
@@ -95,7 +135,7 @@ export default function FishApp() {
     if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__fish = game;
     setResult(null);
     setPhase(autoStart ? 'playing' : 'ready');
-  }, []);
+  }, [beginRun, reportScore]);
 
   // 进页面就先把「活的海」铺上（准备态），这时候还没有对局
   useEffect(() => {
@@ -110,9 +150,11 @@ export default function FishApp() {
   const pressStart = useCallback(() => {
     const g = gameRef.current;
     if (!g) return;
+    // 封面是「准备态」，不占服务端房间；真正开局时才快开建临时局
+    beginRun();
     g.begin();
     setPhase('playing');
-  }, []);
+  }, [beginRun]);
 
   // 转到竖屏时自动暂停（横屏遮罩会盖住画面，不暂停等于让玩家白死一次），
   // 转回横屏再自动继续 —— 只有「被旋转暂停」的才自动恢复，手动暂停的仍然停着
@@ -206,6 +248,9 @@ export default function FishApp() {
   }, [build]);
 
   const backToLobby = () => {
+    // 中途退出也把当前分数交出去（$max 只升不降，重复上报幂等）
+    const g = gameRef.current;
+    if (g && phaseRef.current === 'playing') reportScore(Math.round(g.logic.score()), true);
     gameRef.current?.destroy();
     gameRef.current = null;
     window.location.href = lobbyUrl();

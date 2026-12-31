@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { advanceLocalPath, pushPathHead, type RemotePath } from '../src/games/snake/Logic';
 import { bodySegments, skinCell } from '../src/games/snake/skin';
+import { snakeRenderCompact, snakeRenderSource } from './snake-source';
 
 const ROOT = join(import.meta.dir, '..');
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
@@ -89,14 +90,14 @@ describe('GM-45 蛇身：路径头部绝不产生折返段', () => {
 
 describe('GM-45 场景：食物 / 道具 / buff / 关闭键', () => {
   test('食物与道具不再画光晕（精灵只留实体圆）', () => {
-    const ts = read('src/games/snake/Scene2D.ts');
+    const ts = snakeRenderSource();
     expect(ts).not.toContain('r * 2.1');
     // 精灵画布只为实体 + 脉动留余量（GM-snake-50 加了 tight 档：徽标里的静态图标不留）
     expect(ts).toContain('Math.ceil(r * (tight ? 2.35 : 3.1))');
   });
 
   test('加速光环与磁吸范围圈都删掉了（改成 buff 文字牌）', () => {
-    const ts = read('src/games/snake/Scene2D.ts');
+    const ts = snakeRenderSource();
     expect(ts).not.toContain('haloR');
     expect(ts).not.toContain('magnetR * this.zoom');
     expect(ts).toContain('snake-buffs');
@@ -104,7 +105,7 @@ describe('GM-45 场景：食物 / 道具 / buff / 关闭键', () => {
   });
 
   test('buff 条挂在排行榜（hud-players）下面', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain("hud.append(hudMode,hudScores,hudPlayers,buffs)");
     const css = read('src/pages/game/snake/styles/room.css');
     expect(css).toContain('.snake-buffs');
@@ -119,7 +120,7 @@ describe('GM-45 场景：食物 / 道具 / buff / 关闭键', () => {
   });
 
   test('团队模式出局也给弹框，但只有无尽能重生', () => {
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain("kind='death'");
     expect(ts).toContain("constcanRespawn=s.variant==='endless'&&s.awaiting");
     expect(ts).toContain("ui.deathRespawn.style.display=canRespawn?'':'none'");
@@ -132,7 +133,7 @@ describe('GM-45 场景：食物 / 道具 / buff / 关闭键', () => {
     expect(head).toContain('tintWhite(art.accent,0.58)');
     // 眼睛往前挪到 0.54R（旧 0.42R 太靠中心）
     expect(head).toContain('ex*r*0.54');
-    const ts = compact(read('src/games/snake/Scene2D.ts'));
+    const ts = snakeRenderCompact();
     expect(ts).toContain('constroundBody=skinIsRound(bodyImg)');
     expect(ts).toContain('drawSnakeHead(ctx,hx,hy,angle');
     expect(ts).toContain('skinAccent(bodyImg)');
